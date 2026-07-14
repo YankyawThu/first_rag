@@ -1,3 +1,4 @@
+from annotated_types import doc
 from pypdf import PdfReader
 from sentence_transformers import SentenceTransformer
 import faiss
@@ -5,41 +6,89 @@ import json
 import re
 import os
 
-reader = PdfReader("pdfs/general_info_thai.pdf")
+def read_pdfs():
+   documents = []
+   folder_path = "pdfs"
+   for filename in os.listdir(folder_path):
+      if filename.endswith(".pdf"):
+         file_path = os.path.join(folder_path, filename)
+         reader = PdfReader(file_path)
+         documents.append((reader, filename))
 
-text = ""
-for page in reader.pages:
-   page_text = page.extract_text()
-   # For return None
-   if page_text:
-      text += page_text
-print("Text length:", len(text))
-print("Text sample:", repr(text[:500]))
-print("Number of newlines:", text.count("\n"))
+   return documents
 
-# Split the text into chunks based on double newlines
-# chunks = text.split("\n\n")
-chunks = re.split(r"\n\s*\n", text)
-print("Chunks type:", type(chunks))
-print("Number of chunks:", len(chunks))
+def extract_pages(documents):
+   extracted_pages = []
+   for reader, filename in documents:
+      for page_number, page in enumerate(reader.pages):
+         page_text = page.extract_text()
+         if page_text and page_text.strip():  # Check if the page text is not empty or whitespace
+            extracted_pages.append(
+               {
+                  "page_number": page_number + 1,
+                  "source": filename,
+                  "text": page_text
+               }
+            )
 
-# Load the model
-model = SentenceTransformer('all-MiniLM-L6-v2')
+   return extracted_pages
+   
+def chunk_pages(pages):
+   chunks = []
+   for page in pages:
+      chunks.extend(split_text(page))
+   print("chunks: ", len(chunks))
 
-# Embedding the chunks to get their vector representations
-embeddings = model.encode(chunks)
-print("Embeddings shape:", embeddings.shape)
-print("Embeddings dtype:", embeddings.dtype)
+   return chunks
 
-# Save the embeddings to a FAISS index for efficient similarity search
-dimension = embeddings.shape[1]
-index = faiss.IndexFlatL2(dimension)
-index.add(embeddings)
-print("index.ntotal:", index.ntotal)
+def split_text(page):
+   chunks = []
+   chunk_size=200
+   overlap=40
+   for i in range(0, len(page["text"]), chunk_size - overlap):
+      text = page["text"][i:i + chunk_size]
+      text = text.replace("\n", " ").replace("\r", " ").strip()  # Remove newlines and carriage returns
+      chunks.append(
+         {
+            **page, # unpacking the original document dictionary to include page_number and source
+            "text": text
+         }
+      )
 
-# Save the FAISS index to a file
-faiss.write_index(index, "faiss_index/index.faiss")
+   return chunks
 
-# Save the chunks to a JSON file (so that we can retrieve the original text later) (human readable)
-with open("faiss_index/chunks.json", "w") as f:
-   json.dump(chunks, f)
+def create_embeddings(chunks):
+   # Load the model
+   model = SentenceTransformer('all-MiniLM-L6-v2')
+
+   # Embedding the chunks to get their vector representations
+   embeddings = model.encode([chunk["text"] for chunk in chunks])
+   print("Embeddings shape:", embeddings.shape)
+   print("Embeddings dtype:", embeddings.dtype)
+
+   return embeddings
+
+def build_faiss_index(embeddings):
+   # Save the embeddings to a FAISS index for efficient similarity search
+   dimension = embeddings.shape[1]
+   index = faiss.IndexFlatL2(dimension)
+   index.add(embeddings)
+   print("index.ntotal:", index.ntotal)
+
+   # Save the FAISS index to a file
+   faiss.write_index(index, "faiss_index/index.faiss")
+
+   return index
+   
+def save_metadata(chunks):
+   # Save the chunks to a JSON file (so that we can retrieve the original text later) (human readable)
+   # ensure_ascii=False(မြန်မာ) mean not to escape non-ASCII characters('\u1019\u103c') & encoding="utf-8" to handle non-ASCII characters ('\u1019\u103c')
+   with open("faiss_index/metadata.json", "w", encoding="utf-8") as f: 
+      json.dump(chunks, f, indent=3, ensure_ascii=False)
+
+documents = read_pdfs()
+pages = extract_pages(documents)
+chunks = chunk_pages(pages)
+embeddings = create_embeddings(chunks)
+index = build_faiss_index(embeddings)
+save_metadata(chunks)
