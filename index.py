@@ -1,9 +1,7 @@
-from annotated_types import doc
 from pypdf import PdfReader
 from sentence_transformers import SentenceTransformer
 import faiss
 import json
-import re
 import os
 
 def read_pdfs():
@@ -43,8 +41,8 @@ def chunk_pages(pages):
 
 def split_text(page):
    chunks = []
-   chunk_size=200
-   overlap=40
+   chunk_size=400
+   overlap=80
    for i in range(0, len(page["text"]), chunk_size - overlap):
       text = page["text"][i:i + chunk_size]
       text = text.replace("\n", " ").replace("\r", " ").strip()  # Remove newlines and carriage returns
@@ -86,9 +84,24 @@ def save_metadata(chunks):
    with open("faiss_index/metadata.json", "w", encoding="utf-8") as f: 
       json.dump(chunks, f, indent=3, ensure_ascii=False)
 
-documents = read_pdfs()
-pages = extract_pages(documents)
-chunks = chunk_pages(pages)
-embeddings = create_embeddings(chunks)
-index = build_faiss_index(embeddings)
-save_metadata(chunks)
+
+def main():
+   # Step 1: Read PDFs from the folder
+   documents = read_pdfs()
+
+   # Step 2: Extract pages from the documents
+   pages = extract_pages(documents)
+
+   # Step 3: Chunk the extracted pages into smaller pieces
+   chunks = chunk_pages(pages)
+
+   # Step 4: Create embeddings for the chunks
+   embeddings = create_embeddings(chunks)
+
+   # Step 5: Build a FAISS index from the embeddings
+   index = build_faiss_index(embeddings)
+
+   # Step 6: Save the metadata (chunks) to a JSON file
+   save_metadata(chunks)
+
+main()
